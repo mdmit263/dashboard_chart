@@ -81,144 +81,155 @@
 </div>
 
 <script>
+// Delivery Assurance and Project Cost Health Trend
+// Built with AI assistance (Claude), directed and reviewed by REV engineering.
+// One file. No network calls, no external scripts, no cookies or storage.
+//
 // Calculated from the project cost report Excel files and the Job List only (no other system) -- 131 projects (Caley Wiberg, Paul Eveleigh,
 // Francois Ngouola, Andrew Adams, Justin Hastie), 2026-11-16. USA jobs (M4000xx) are excluded -- Canada-only scope per current org structure.
 // Delivery Assurance % = (# projects targeted to complete that month with Schedule Status On Track or Ahead) / (# with any Schedule Status), Cancelled excluded.
 // Project Cost Health % = average projected end-of-job margin (cost report "Projection for End of Job" block) among projects targeted to complete that month.
 // Bucketed by Forecasted Completion Date; only months with at least 1 project are shown, trailing up to the current month.
-// Months with small samples (n=1-3) are shown hollow/dashed per the existing "low sample" styling.
-const CHART_DATA = {"otdLabels": ["Feb 2026", "Mar 2026", "May 2026", "Jun 2026", "Jul 2026", "Aug 2026", "Sep 2026", "Oct 2026", "Nov 2026"], "otdValues": [100.0, 100.0, 50.0, 33.33, 50.0, 100.0, 71.43, 100.0, 86.67], "otdN": [1, 1, 2, 3, 4, 7, 7, 6, 15], "fnmLabels": ["Feb 2026", "Mar 2026", "May 2026", "Jun 2026", "Jul 2026", "Aug 2026", "Sep 2026", "Oct 2026", "Nov 2026"], "fnmValues": [15.0, 55.46, 10.22, 16.44, 12.52, -2.14, -22.46, -4.25, -3.57], "fnmN": [1, 1, 2, 3, 4, 7, 7, 6, 15]};
+// Months with fewer than 5 projects are drawn as hollow points ("low sample").
 
-function linePath(pts){
-  // Straight segments between actual monthly values. The underlying data swings sharply
-  // (0% <-> 100% in adjacent months), so a smoothed spline overshoots past the true values
-  // and bleeds into the axis labels below — straight segments stay exactly on the data and
-  // can never cross outside the plotted range.
-  return 'M' + pts.map(p => p.x + ' ' + p.y).join(' L');
-}
+// ---------- Data: one value per month ----------
+//   *Labels = month names, *Values = percent, *N = number of projects in that month
+const CHART_DATA = {"otdLabels": ["Jan 2026", "Feb 2026", "Mar 2026", "May 2026", "Jun 2026", "Jul 2026", "Aug 2026", "Sep 2026", "Oct 2026", "Nov 2026", "Dec 2026"], "otdValues": [100.0, 100.0, 100.0, 50.0, 33.33, 33.33, 100.0, 71.43, 100.0, 85.71, 100.0], "otdN": [2, 1, 1, 2, 3, 3, 7, 7, 6, 14, 11], "fnmLabels": ["Jan 2026", "Feb 2026", "Mar 2026", "May 2026", "Jun 2026", "Jul 2026", "Aug 2026", "Sep 2026", "Oct 2026", "Nov 2026", "Dec 2026"], "fnmValues": [15.81, 15.0, 55.46, 10.22, 16.13, 15.68, -2.61, -27.73, -5.3, -2.81, 31.58], "fnmN": [2, 1, 1, 2, 3, 3, 7, 7, 6, 14, 10]};
 
-function renderChart(chartId, statsId, values, labels, opts){
-  const container = document.getElementById(chartId);
-  const sampleN = opts.sampleN || [];
-  const n = values.length;
+const $ = id => document.getElementById(id);
+
+// ---------- One line chart ----------
+function drawChart(chartId, values, labels, sampleCounts, opts) {
+  const box = $(chartId);
+  const count = values.length;
+
+  // Size of the drawing and the space kept free around the plot
   const W = 600, H = 250;
   const padL = 34, padR = 10, padT = 12, padB = 50;
   const plotW = W - padL - padR, plotH = H - padT - padB;
-  const maxV = opts.max, minV = opts.min;
-  const stepX = plotW / (n - 1);
-  const gid = 'grad-' + chartId;
+  const stepX = plotW / (count - 1);
 
-  function x(i){ return padL + i * stepX; }
-  function y(v){ return padT + plotH - ((v - minV) / (maxV - minV)) * plotH; }
+  // Value -> position on the drawing
+  const xAt = i => padL + i * stepX;
+  const yAt = v => padT + plotH - (v - opts.min) / (opts.max - opts.min) * plotH;
 
-  let gridlines = '';
-  const gridCount = 4;
-  for (let i = 0; i <= gridCount; i++){
-    const v = minV + (maxV - minV) * i / gridCount;
-    const yy = y(v);
-    gridlines += `<line class="gridline" x1="${padL}" y1="${yy}" x2="${W-padR}" y2="${yy}"></line>`;
-    gridlines += `<text class="axis-label" x="${padL-6}" y="${yy+3}" text-anchor="end">${Math.round(v)}${opts.suffix||''}</text>`;
+  // Horizontal grid lines with their numbers on the left
+  let grid = '';
+  for (let i = 0; i <= 4; i++) {
+    const v = opts.min + (opts.max - opts.min) * i / 4;
+    const y = yAt(v);
+    grid += `<line class="gridline" x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}"></line>`;
+    grid += `<text class="axis-label" x="${padL - 6}" y="${y + 3}" text-anchor="end">${Math.round(v)}%</text>`;
   }
 
-  const pts = values.map((v,i)=>({x:x(i), y:y(v)}));
-  const dPath = linePath(pts);
-  const areaPath = dPath + `L${pts[n-1].x} ${padT+plotH} L${pts[0].x} ${padT+plotH} Z`;
-  const clipId = 'clip-' + chartId;
+  // The points, the line between them (straight segments, so it never overshoots the real values) and the area under it
+  const points = values.map((v, i) => ({ x: xAt(i), y: yAt(v) }));
+  const line = 'M' + points.map(p => p.x + ' ' + p.y).join(' L');
+  const area = line + `L${points[count - 1].x} ${padT + plotH} L${points[0].x} ${padT + plotH} Z`;
 
-  let hitAreas = '', xlabels = '';
-  pts.forEach((p,i)=>{
-    const hw = stepX; // width of invisible hover zone around each point
-    hitAreas += `<rect class="hit" x="${p.x - hw/2}" y="${padT}" width="${hw}" height="${plotH}" data-i="${i}"></rect>`;
-    if (n <= 20 || i % Math.ceil(n/20) === 0 || i === n-1){
-      xlabels += `<text class="axis-label" x="0" y="0" text-anchor="end" transform="translate(${p.x},${H-padB+8}) rotate(-65)">${labels[i]}</text>`;
-    }
+  // Month names under the chart, and an invisible hover zone around each point
+  let hoverZones = '', monthNames = '';
+  points.forEach((p, i) => {
+    hoverZones += `<rect class="hit" x="${p.x - stepX / 2}" y="${padT}" width="${stepX}" height="${plotH}" data-i="${i}"></rect>`;
+    monthNames += `<text class="axis-label" x="0" y="0" text-anchor="end" transform="translate(${p.x},${H - padB + 8}) rotate(-65)">${labels[i]}</text>`;
   });
 
-  container.innerHTML = `<svg viewBox="0 0 ${W} ${H}" id="svg-${chartId}">
+  // Months with fewer than 5 projects are drawn hollow
+  const dots = points.map((p, i) => {
+    const lowSample = sampleCounts[i] !== undefined && sampleCounts[i] < 5;
+    return `<circle class="${lowSample ? 'pt pt-low-n' : 'pt'}" cx="${p.x}" cy="${p.y}" r="3" style="fill:${lowSample ? 'white' : opts.color};stroke:${opts.color}"></circle>`;
+  }).join('');
+
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" id="svg-${chartId}">
     <defs>
-      <linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
+      <linearGradient id="grad-${chartId}" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0%" stop-color="${opts.color}" stop-opacity="0.28"/>
         <stop offset="100%" stop-color="${opts.color}" stop-opacity="0.02"/>
       </linearGradient>
-      <clipPath id="${clipId}">
+      <clipPath id="clip-${chartId}">
         <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}"></rect>
       </clipPath>
     </defs>
-    ${gridlines}
-    <g clip-path="url(#${clipId})">
-      <path class="area-a" d="${areaPath}" fill="url(#${gid})" stroke="none"></path>
-      <path class="line-a" d="${dPath}" style="stroke:${opts.color}"></path>
+    ${grid}
+    <g clip-path="url(#clip-${chartId})">
+      <path class="area-a" d="${area}" fill="url(#grad-${chartId})" stroke="none"></path>
+      <path class="line-a" d="${line}" style="stroke:${opts.color}"></path>
     </g>
-    ${pts.map((p,i)=>{
-      const low = sampleN[i] !== undefined && sampleN[i] < 5;
-      const fill = low ? 'white' : opts.color;
-      const cls = low ? 'pt pt-low-n' : 'pt';
-      return `<circle class="${cls}" cx="${p.x}" cy="${p.y}" r="3" style="fill:${fill};stroke:${opts.color}"></circle>`;
-    }).join('')}
+    ${dots}
     <circle class="pt-hover" id="hover-${chartId}" r="5.5" style="fill:${opts.color}"></circle>
-    <line class="crosshair" id="cross-${chartId}" y1="${padT}" y2="${padT+plotH}"></line>
-    ${xlabels}
-    ${hitAreas}
+    <line class="crosshair" id="cross-${chartId}" y1="${padT}" y2="${padT + plotH}"></line>
+    ${monthNames}
+    ${hoverZones}
   </svg>
   <div class="tooltip" id="tooltip-${chartId}"></div>`;
 
-  // Interactivity
-  const svgEl = document.getElementById('svg-'+chartId);
-  const hoverPt = document.getElementById('hover-'+chartId);
-  const crossLine = document.getElementById('cross-'+chartId);
-  const tooltip = document.getElementById('tooltip-'+chartId);
-  const wrapEl = container;
+  // ----- Hover: highlight the point and show a small tooltip -----
+  const svg = $('svg-' + chartId);
+  const hoverDot = $('hover-' + chartId);
+  const crosshair = $('cross-' + chartId);
+  const tip = $('tooltip-' + chartId);
 
-  function showAt(i){
-    const p = pts[i];
-    hoverPt.setAttribute('cx', p.x); hoverPt.setAttribute('cy', p.y); hoverPt.style.opacity = 1;
-    crossLine.setAttribute('x1', p.x); crossLine.setAttribute('x2', p.x); crossLine.style.opacity = 1;
-    const nInfo = sampleN[i] !== undefined ? `<div class="tn">n=${sampleN[i]} project${sampleN[i]===1?'':'s'}${sampleN[i] < 5 ? ' · low sample' : ''}</div>` : '';
-    tooltip.innerHTML = `<div class="tm">${labels[i]}</div><div>${values[i]}${opts.suffix||''}</div>${nInfo}`;
-    // position tooltip using the SVG's rendered box so it lines up regardless of scaling
-    const box = svgEl.getBoundingClientRect();
-    const wrapBox = wrapEl.getBoundingClientRect();
-    const scale = box.width / W;
-    const leftPx = box.left - wrapBox.left + p.x * scale;
-    const topPx = box.top - wrapBox.top + p.y * scale - 10;
-    tooltip.style.left = leftPx + 'px';
-    tooltip.style.top = topPx + 'px';
-    tooltip.style.opacity = 1;
+  function showPoint(i) {
+    const p = points[i];
+    hoverDot.setAttribute('cx', p.x);
+    hoverDot.setAttribute('cy', p.y);
+    hoverDot.style.opacity = 1;
+    crosshair.setAttribute('x1', p.x);
+    crosshair.setAttribute('x2', p.x);
+    crosshair.style.opacity = 1;
+
+    const n = sampleCounts[i];
+    const sampleLine = n !== undefined
+      ? `<div class="tn">n=${n} project${n === 1 ? '' : 's'}${n < 5 ? ' · low sample' : ''}</div>`
+      : '';
+    tip.innerHTML = `<div class="tm">${labels[i]}</div><div>${values[i]}%</div>${sampleLine}`;
+
+    // Place the tooltip using the chart's real on-screen size, so it lines up at any zoom
+    const svgBox = svg.getBoundingClientRect();
+    const outerBox = box.getBoundingClientRect();
+    const scale = svgBox.width / W;
+    tip.style.left = svgBox.left - outerBox.left + p.x * scale + 'px';
+    tip.style.top = svgBox.top - outerBox.top + p.y * scale - 10 + 'px';
+    tip.style.opacity = 1;
   }
-  function hideAll(){
-    hoverPt.style.opacity = 0; crossLine.style.opacity = 0; tooltip.style.opacity = 0;
+  function hidePoint() {
+    hoverDot.style.opacity = 0;
+    crosshair.style.opacity = 0;
+    tip.style.opacity = 0;
   }
-  svgEl.querySelectorAll('.hit').forEach(hit=>{
-    const i = +hit.getAttribute('data-i');
-    hit.addEventListener('mouseenter', ()=>showAt(i));
-    hit.addEventListener('touchstart', (e)=>{ showAt(i); }, {passive:true});
+
+  svg.querySelectorAll('.hit').forEach(zone => {
+    const i = +zone.getAttribute('data-i');
+    zone.addEventListener('mouseenter', () => showPoint(i));
+    zone.addEventListener('touchstart', () => showPoint(i), { passive: true });
   });
-  svgEl.addEventListener('mouseleave', hideAll);
+  svg.addEventListener('mouseleave', hidePoint);
 }
 
-function computeStats(values, labels, suffix){
-  const last = values[values.length-1];
-  const sum = values.reduce((a,b)=>a+b,0);
-  const avg = Math.round((sum/values.length)*10)/10;
-  let peakIdx = 0, lowIdx = 0;
-  values.forEach((v,i)=>{ if (v>values[peakIdx]) peakIdx=i; if (v<values[lowIdx]) lowIdx=i; });
-  return { last, avg, peak: values[peakIdx], peakLabel: labels[peakIdx], low: values[lowIdx], lowLabel: labels[lowIdx] };
-}
+// ---------- The four small boxes above each chart: Latest, Average, Peak, Lowest ----------
+function drawStats(statsId, values, labels) {
+  const last = values[values.length - 1];
+  const average = Math.round(values.reduce((a, b) => a + b, 0) / values.length * 10) / 10;
+  let peak = 0, low = 0;   // positions of the highest and lowest month
+  values.forEach((v, i) => {
+    if (v > values[peak]) peak = i;
+    if (v < values[low]) low = i;
+  });
 
-function renderStats(statsId, values, labels, suffix){
-  const s = computeStats(values, labels, suffix);
-  document.getElementById(statsId).innerHTML = `
-    <div class="stat-chip"><div class="lbl">Latest</div><div class="val">${s.last}${suffix}</div><div class="sub">${labels[labels.length-1]}</div></div>
-    <div class="stat-chip"><div class="lbl">Average</div><div class="val">${s.avg}${suffix}</div><div class="sub">across all months</div></div>
-    <div class="stat-chip"><div class="lbl">Peak</div><div class="val" style="color:var(--green)">${s.peak}${suffix}</div><div class="sub">${s.peakLabel}</div></div>
-    <div class="stat-chip"><div class="lbl">Lowest</div><div class="val" style="color:var(--red)">${s.low}${suffix}</div><div class="sub">${s.lowLabel}</div></div>
+  $(statsId).innerHTML = `
+    <div class="stat-chip"><div class="lbl">Latest</div><div class="val">${last}%</div><div class="sub">${labels[labels.length - 1]}</div></div>
+    <div class="stat-chip"><div class="lbl">Average</div><div class="val">${average}%</div><div class="sub">across all months</div></div>
+    <div class="stat-chip"><div class="lbl">Peak</div><div class="val" style="color:var(--green)">${values[peak]}%</div><div class="sub">${labels[peak]}</div></div>
+    <div class="stat-chip"><div class="lbl">Lowest</div><div class="val" style="color:var(--red)">${values[low]}%</div><div class="sub">${labels[low]}</div></div>
   `;
 }
 
-renderChart('chartA', 'statsA', CHART_DATA.otdValues, CHART_DATA.otdLabels, {min:0, max:100, color:'#2F5FA3', suffix:'%', sampleN: CHART_DATA.otdN});
-renderChart('chartB', 'statsB', CHART_DATA.fnmValues, CHART_DATA.fnmLabels, {min:-40, max:70, color:'#2F5FA3', suffix:'%', sampleN: CHART_DATA.fnmN});
-renderStats('statsA', CHART_DATA.otdValues, CHART_DATA.otdLabels, '%');
-renderStats('statsB', CHART_DATA.fnmValues, CHART_DATA.fnmLabels, '%');
+// ---------- Draw both charts ----------
+const D = CHART_DATA;
+drawChart('chartA', D.otdValues, D.otdLabels, D.otdN, { min: 0, max: 100, color: '#2F5FA3' });
+drawChart('chartB', D.fnmValues, D.fnmLabels, D.fnmN, { min: -40, max: 70, color: '#2F5FA3' });
+drawStats('statsA', D.otdValues, D.otdLabels);
+drawStats('statsB', D.fnmValues, D.fnmLabels);
 </script>
 </body>
 </html>
